@@ -29,7 +29,11 @@ TOOLS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "city": {"type": "string", "description": "City name, e.g. 'Jackson'"}
+                "city": {"type": "string", "description": "City name, e.g. 'Jackson'"},
+                "state": {
+                    "type": "string",
+                    "description": "Full US state name, e.g. 'Mississippi'. Include it whenever the pilot mentions a state.",
+                },
             },
             "required": ["city"],
         },

@@ -27,20 +27,30 @@ def check_limits(wx: dict) -> list[str]:
 
 
 
-def get_weather(city: str) -> dict:
+def get_weather(city: str, state: str = "") -> dict:
     """Return current drone-relevant weather for a US city."""
 
-    # 1. Turn the city name into coordinates
+    # 1. Turn the city name into coordinates (get several matches, not just 1)
     geo = requests.get(
         "https://geocoding-api.open-meteo.com/v1/search",
-        params={"name": city, "count": 1, "countryCode": "US"},
+        params={"name": city, "count": 10, "countryCode": "US"},
         timeout=TIMEOUT,
     ).json()
 
-    if not geo.get("results"):
-        return {"error": f"Could not find a city named '{city}'"}
+    matches = geo.get("results", [])
+    if state:
+        matches = [p for p in matches if p.get("admin1", "").lower() == state.lower()]
 
-    place = geo["results"][0]
+    if not matches:
+        where = f"{city}, {state}" if state else city
+        return {"error": f"Could not find '{where}'. Use the full state name, e.g. 'Mississippi'."}
+
+    # Same city name in more than one state? Don't guess.
+    states = sorted({p.get("admin1", "") for p in matches})
+    if len(states) > 1:
+        return {"error": f"'{city}' exists in several states: {', '.join(states)}. Ask the pilot which one."}
+
+    place = matches[0]
     lat, lon = place["latitude"], place["longitude"]
 
 
@@ -85,6 +95,6 @@ def get_weather(city: str) -> dict:
 
    #This part only runs when you run this file directly - handy for testing
 if __name__ == "__main__":
-    print(get_weather("Jackson"))
-    print(get_weather("Starkville"))
-    print(get_weather("Notarealcityxyz"))
+    print(get_weather("Jackson", "Mississippi"))  # works
+    print(get_weather("Jackson"))                 # ambiguous, error
+    print(get_weather("Jackson", "MS"))           # abbreviation, error
