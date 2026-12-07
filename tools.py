@@ -16,6 +16,8 @@ def check_limits(wx: dict) -> list[str]:
         problems.append(f"Gusts {wx['gusts_mph']} mph are over {LIMITS['gusts_mph']} mph")
     if wx["precipitation_in"] > LIMITS["precipitation_in"]:
         problems.append(f"Precipitation detected ({wx['precipitation_in']} in)")
+    if not wx["daylight"]:
+        problems.append("It's dark out. Our limits are daylight-only flights")
     return problems
 
 
@@ -63,18 +65,28 @@ def get_weather(city: str, state: str = "") -> dict:
     # 2. Get current weather at those coordinates
     weather = requests.get(
         "https://api.open-meteo.com/v1/forecast",
-        params={
+         params={
             "latitude": lat,
             "longitude": lon,
-            "current": "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,cloud_cover",
+            "current": "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,cloud_cover,is_day",
+            "daily": "sunrise,sunset",
+            "timezone": "auto",
+            "forecast_days": 1,
             "wind_speed_unit": "mph",
             "temperature_unit": "fahrenheit",
             "precipitation_unit": "inch",
         },
+
         timeout=TIMEOUT,
     ).json()
 
     now = weather["current"]
+
+    # Safety check: make sure the API used the units we asked for
+    units = weather["current_units"]
+    if "mp" not in units["wind_speed_10m"] or "F" not in units["temperature_2m"]:
+        return {"error": f"Weather API returned unexpected units: {units}"}
+
     result = {
         "location": f"{place['name']}, {place.get('admin1', '')}",
         "temperature_f": now["temperature_2m"],
@@ -82,6 +94,9 @@ def get_weather(city: str, state: str = "") -> dict:
         "gusts_mph": now["wind_gusts_10m"],
         "precipitation_in": now["precipitation"],
         "cloud_cover_pct": now["cloud_cover"],
+        "daylight": bool(now["is_day"]),
+        "sunrise": weather["daily"]["sunrise"][0][-5:],
+        "sunset": weather["daily"]["sunset"][0][-5:],
     }
     result["violations"] = check_limits(result)
     result["weather_ok"] = not result["violations"]
