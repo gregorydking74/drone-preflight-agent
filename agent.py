@@ -16,8 +16,8 @@ Help the pilot decide if a flight is GO or NO-GO.
 
 Rules:
 - Always use your tools to get real data. Never guess the weather.
-- Our safety limits: NO-GO if sustained wind is over 20 mph, gusts are
-  over 25 mph, or there is any precipitation.
+- get_weather returns weather_ok and violations, computed by code.
+  Never override them. If weather_ok is false, the verdict is NO-GO.
 - If a tool returns an error, explain what you could not check and lean NO-GO.
 - End with one line: "VERDICT: GO" or "VERDICT: NO-GO", then short reasons."""
 
@@ -48,8 +48,34 @@ def run_tool(name, args):
     return json.dumps(result)
 
 
+
+
+
+def enforce_rules(answer, weather_checks):
+    """Final safety net: code, not Claude, has the last word on GO."""
+    if "VERDICT: GO" not in answer and "VERDICT: NO-GO" not in answer:
+        return answer + "\nVERDICT: NO-GO\n[GUARDRAIL] No verdict was given."
+    if "VERDICT: GO" not in answer:
+        return answer  # already NO-GO, nothing to enforce
+
+    if not weather_checks:
+        reason = "weather was never checked"
+    elif not all(w.get("weather_ok") for w in weather_checks):
+        reason = "code found a weather limit violation"
+    else:
+        return answer  # GO is backed by the data
+
+    return (answer.replace("VERDICT: GO", "VERDICT: NO-GO")
+            + f"\n[GUARDRAIL] Overrode GO: {reason}.")
+
+
+
+
+
+
 def run_agent(request):
     messages = [{"role": "user", "content": request}]
+    weather_checks = []  # every weather result, so code can double-check the verdict
 
     for step in range(1, MAX_STEPS + 1):
         response = client.messages.create(
@@ -61,23 +87,28 @@ def run_agent(request):
         )
         messages.append({"role": "assistant", "content": response.content})
 
-        # No tool requested? Then this is the final answer.
+        # No tool requested? Then this is the final answer - run the guardrail on it.
         if response.stop_reason != "tool_use":
-            return "".join(b.text for b in response.content if b.type == "text")
+            text = "".join(b.text for b in response.content if b.type == "text")
+            return enforce_rules(text, weather_checks)
 
         # Otherwise run every tool Claude asked for and send back the results
         results = []
         for block in response.content:
             if block.type == "tool_use":
                 print(f"  [step {step}] Claude called {block.name}({block.input})")
+                content = run_tool(block.name, block.input)
+                if block.name == "get_weather":
+                    weather_checks.append(json.loads(content))
                 results.append({
                     "type": "tool_result",
                     "tool_use_id": block.id,
-                    "content": run_tool(block.name, block.input),
+                    "content": content,
                 })
         messages.append({"role": "user", "content": results})
 
     return "VERDICT: NO-GO\nStopped after too many steps without a final answer."
+
 
 
 if __name__ == "__main__":

@@ -1,6 +1,30 @@
 import requests
 
+
+
 TIMEOUT = 10  # seconds - don't let a slow website freeze the program
+# Safety limits live in CODE, not just the prompt
+LIMITS = {"wind_mph": 20, "gusts_mph": 25, "precipitation_in": 0}
+
+
+def check_limits(wx: dict) -> list[str]:
+    """Return rule violations. Empty list = weather is OK to fly."""
+    problems = []
+    if wx["wind_mph"] > LIMITS["wind_mph"]:
+        problems.append(f"Wind {wx['wind_mph']} mph is over {LIMITS['wind_mph']} mph")
+    if wx["gusts_mph"] > LIMITS["gusts_mph"]:
+        problems.append(f"Gusts {wx['gusts_mph']} mph are over {LIMITS['gusts_mph']} mph")
+    if wx["precipitation_in"] > LIMITS["precipitation_in"]:
+        problems.append(f"Precipitation detected ({wx['precipitation_in']} in)")
+    return problems
+
+
+
+
+
+
+
+
 
 
 def get_weather(city: str) -> dict:
@@ -19,6 +43,13 @@ def get_weather(city: str) -> dict:
     place = geo["results"][0]
     lat, lon = place["latitude"], place["longitude"]
 
+
+
+
+
+
+
+
     # 2. Get current weather at those coordinates
     weather = requests.get(
         "https://api.open-meteo.com/v1/forecast",
@@ -34,7 +65,7 @@ def get_weather(city: str) -> dict:
     ).json()
 
     now = weather["current"]
-    return {
+    result = {
         "location": f"{place['name']}, {place.get('admin1', '')}",
         "temperature_f": now["temperature_2m"],
         "wind_mph": now["wind_speed_10m"],
@@ -42,9 +73,17 @@ def get_weather(city: str) -> dict:
         "precipitation_in": now["precipitation"],
         "cloud_cover_pct": now["cloud_cover"],
     }
+    result["violations"] = check_limits(result)
+    result["weather_ok"] = not result["violations"]
+    return result
 
 
-# This part only runs when you run this file directly - handy for testing
+
+
+
+
+
+   #This part only runs when you run this file directly - handy for testing
 if __name__ == "__main__":
     print(get_weather("Jackson"))
     print(get_weather("Starkville"))
